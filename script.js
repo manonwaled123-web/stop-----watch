@@ -21,6 +21,7 @@ const surahs = [
 ];
 
 // أسماء القراء
+// أسماء القراء
 const reciters = {
     "ar.alafasy": "مشاري راشد العفاسي",
     "ar.abdulbasit": "عبد الباسط عبد الصمد",
@@ -33,17 +34,22 @@ const reciters = {
     "ar.muhammadjibreel": "محمد جبريل"
 };
 
-const reciterBitrates = {
-    "ar.alafasy": 128,
-    "ar.abdulbasit": 192,
-    "ar.husary": 128,
-    "ar.minshawi": 128,
-    "ar.sudais": 192,
-    "ar.shuraim": 128,
-    "ar.ajamy": 128,
-    "ar.muhammadayoub": 128,
-    "ar.muhammadjibreel": 128
+// معرّفات القراء المستخدمة في API
+const reciterEditions = {
+    "ar.alafasy": "ar.alafasy",
+    "ar.abdulbasit": "ar.abdulbasit",
+    "ar.husary": "ar.husary",
+    "ar.minshawi": "ar.minshawi",
+    "ar.sudais": "ar.abdurrahmaansudais",
+    "ar.shuraim": "ar.saoodshuraym",
+    "ar.ajamy": "ar.ahmedajamy",
+    "ar.muhammadayoub": "ar.muhammadayyoub",
+    "ar.muhammadjibreel": "ar.muhammadjibreel"
 };
+
+let currentAyahs = [];
+let currentAyahIndex = 0;
+let requestNumber = 0;
 
 // العناصر
 const timer = document.getElementById("timer");
@@ -198,59 +204,179 @@ function addLap() {
 
 
 // تحديث بيانات السورة والقارئ
+// function updateInfo() {
+//     const surahNumber = Number(surahSelect.value);
+//     const surahName = surahs[surahNumber - 1];
+//     const reciter = reciterSelect.value;
+//     document.getElementById("surahName").textContent =
+//         `سورة ${surahName}`;
+//     document.getElementById("reciterName").textContent =
+//         reciters[reciter];
+// }
+
+
+// تحميل التلاوة من الإنترنت
+// function loadQuran(autoPlay = false) {
+//     const surahNumber = Number(surahSelect.value);
+//     const reciter = reciterSelect.value;
+//     const bitrate = reciterBitrates[reciter] || 128;
+
+//     audio.pause();
+//     audio.src = "";
+
+//     audio.src =
+//         `https://cdn.islamic.network/quran/audio-surah/${bitrate}/${reciter}/${surahNumber}.mp3`;
+
+//     audio.load();
+//     updateInfo();
+//     message.textContent = "";
+
+//     if (autoPlay) {
+//         playQuran();
+//     }
+// }
+
+
+// تشغيل القرآن
+// async function playQuran() {
+//     if (!audio.src) {
+//         loadQuran(false);
+//     }
+//     try {
+//         await audio.play();
+//         playBtn.textContent = "Ⅱ";
+//         document.getElementById("audioStatus").textContent =
+//             "يعمل الآن";
+//         message.textContent = "";
+//     }
+
+//     catch (error) {
+//         playBtn.textContent = "▶";
+//         message.textContent =
+//             "تعذر تشغيل التلاوة. تأكدي من الإنترنت أو جربي قارئًا آخر.";
+//     }
+// }
+
+
+// تشغيل وإيقاف القرآن
+// function toggleQuran() {
+//     if (audio.paused) {
+//         playQuran();
+//     } else {
+//         audio.pause();
+//         playBtn.textContent = "▶";
+//         document.getElementById("audioStatus").textContent =
+//             "متوقف";
+//     }
+// }
+
+
+// تحديث بيانات السورة والقارئ
 function updateInfo() {
     const surahNumber = Number(surahSelect.value);
     const surahName = surahs[surahNumber - 1];
     const reciter = reciterSelect.value;
+
     document.getElementById("surahName").textContent =
         `سورة ${surahName}`;
+
     document.getElementById("reciterName").textContent =
-        reciters[reciter];
+        reciters[reciter] || "قارئ غير معروف";
 }
 
+// تحميل آيات السورة من API
+async function loadQuran(autoPlay = false) {
+    const thisRequest = ++requestNumber;
 
-// تحميل التلاوة من الإنترنت
-function loadQuran(autoPlay = false) {
     const surahNumber = Number(surahSelect.value);
     const reciter = reciterSelect.value;
-    const bitrate = reciterBitrates[reciter] || 128;
+    const edition = reciterEditions[reciter];
 
     audio.pause();
-    audio.src = "";
-
-    audio.src =
-        `https://cdn.islamic.network/quran/audio-surah/${bitrate}/${reciter}/${surahNumber}.mp3`;
-
+    audio.removeAttribute("src");
     audio.load();
-    updateInfo();
-    message.textContent = "";
 
-    if (autoPlay) {
-        playQuran();
+    currentAyahs = [];
+    currentAyahIndex = 0;
+
+    updateInfo();
+    message.textContent = "جاري تحميل التلاوة...";
+
+    try {
+        const response = await fetch(
+            `https://api.alquran.cloud/v1/surah/${surahNumber}/${edition}`
+        );
+
+        if (!response.ok) {
+            throw new Error("API request failed");
+        }
+
+        const result = await response.json();
+
+        // تجاهل الطلب القديم لو المستخدم غيّر السورة أو القارئ
+        if (thisRequest !== requestNumber) return;
+
+        if (
+            result.code !== 200 ||
+            !result.data ||
+            !result.data.ayahs ||
+            !result.data.ayahs.length ||
+            !result.data.ayahs[0].audio
+        ) {
+            throw new Error("Audio not available");
+        }
+
+        currentAyahs = result.data.ayahs;
+
+        audio.src = currentAyahs[0].audio;
+        audio.load();
+
+        message.textContent = "";
+
+        if (autoPlay) {
+            await playQuran();
+        }
+
+    } catch (error) {
+        if (thisRequest !== requestNumber) return;
+
+        message.textContent =
+            "التلاوة غير متاحة لهذا القارئ حاليًا. جربي قارئًا آخر.";
+
+        playBtn.textContent = "▶";
+        document.getElementById("audioStatus").textContent =
+            "تعذر التحميل";
+
+        console.error("Quran audio error:", error);
     }
 }
-
 
 // تشغيل القرآن
 async function playQuran() {
     if (!audio.src) {
-        loadQuran(false);
+        await loadQuran(true);
+        return;
     }
+
     try {
         await audio.play();
+
         playBtn.textContent = "Ⅱ";
+
         document.getElementById("audioStatus").textContent =
             "يعمل الآن";
-        message.textContent = "";
-    }
 
-    catch (error) {
+        message.textContent = "";
+
+    } catch (error) {
         playBtn.textContent = "▶";
+
         message.textContent =
-            "تعذر تشغيل التلاوة. تأكدي من الإنترنت أو جربي قارئًا آخر.";
+            "تعذر تشغيل التلاوة. تحققي من الاتصال بالإنترنت.";
+
+        console.error(error);
     }
 }
-
 
 // تشغيل وإيقاف القرآن
 function toggleQuran() {
@@ -258,11 +384,14 @@ function toggleQuran() {
         playQuran();
     } else {
         audio.pause();
+
         playBtn.textContent = "▶";
+
         document.getElementById("audioStatus").textContent =
             "متوقف";
     }
 }
+
 
 
 // الانتقال للسورة التالية أو السابقة
@@ -336,21 +465,42 @@ audio.volume = 0.75;
 
 
 // عند انتهاء السورة انتقل للسورة التالية
-audio.addEventListener("ended", function() {
+audio.addEventListener("ended", async function() {
 
-    if (Number(surahSelect.value) < 114) {
+    // الانتقال للآية التالية
+    currentAyahIndex++;
 
-        changeSurah(1);
+    if (currentAyahIndex < currentAyahs.length) {
+
+        audio.src = currentAyahs[currentAyahIndex].audio;
+        audio.load();
+
+        try {
+            await audio.play();
+
+            playBtn.textContent = "Ⅱ";
+
+            document.getElementById("audioStatus").textContent =
+                "يعمل الآن";
+
+        } catch (error) {
+            playBtn.textContent = "▶";
+            document.getElementById("audioStatus").textContent =
+                "متوقف";
+        }
 
     } else {
 
-        playBtn.textContent = "▶";
+        // انتهاء السورة والانتقال للسورة التالية
+        if (Number(surahSelect.value) < 114) {
+            changeSurah(1);
+        } else {
+            playBtn.textContent = "▶";
 
-        document.getElementById("audioStatus").textContent =
-            "انتهت التلاوة";
-
+            document.getElementById("audioStatus").textContent =
+                "انتهت التلاوة";
+        }
     }
-
 });
 
 
